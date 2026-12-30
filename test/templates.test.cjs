@@ -228,3 +228,22 @@ follow:
   z2m.report('lamp', { state: 'OFF' });
   assert.equal(z2m.sent.length, 2);
 });
+
+test('sends an object value that contains null, and the actions after it', async (t) => {
+  const automations = `
+copy:
+  trigger: { entity: sensor, attribute: temperature }
+  action:
+    - { entity: valve, payload: { value: '{{ lamp.color }}' }, turn_off_after: 0.05, payload_off: { value: '{{ lamp.color }}' } }
+    - { entity: other valve, payload: { value: 1 } }
+`;
+  const z2m = await start(t, { devices, automations });
+  z2m.report('lamp', { color: { x: null } });
+  z2m.report('sensor', { temperature: 20 });
+  await sleep(150);
+  assert.deepEqual(z2m.sent, [
+    ['valve', { value: { x: null } }],
+    ['other valve', { value: 1 }],
+    ['valve', { value: { x: null } }],
+  ]);
+});

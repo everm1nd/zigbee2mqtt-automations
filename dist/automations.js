@@ -768,19 +768,20 @@ class AutomationsExtension {
                 this.logger.error(`[Automations] Run automation [${automation.name}] for entity #${action.entity}# error: payload can be turn_on turn_off toggle or an object`);
                 return false;
             }
+            const message = JSON.stringify(data);
             if (action.logger === 'info')
-                this.logger.info(`[Automations] Run automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}#`);
+                this.logger.info(`[Automations] Run automation [${automation.name}] send ${message} to entity #${action.entity}#`);
             else if (action.logger === 'warning')
-                this.logger.warning(`[Automations] Run automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}#`);
+                this.logger.warning(`[Automations] Run automation [${automation.name}] send ${message} to entity #${action.entity}#`);
             else if (action.logger === 'error')
-                this.logger.error(`[Automations] Run automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}#`);
+                this.logger.error(`[Automations] Run automation [${automation.name}] send ${message} to entity #${action.entity}#`);
             else
-                this.logger.debug(`[Automations] Run automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}#`);
+                this.logger.debug(`[Automations] Run automation [${automation.name}] send ${message} to entity #${action.entity}#`);
             // this.mqtt.onMessage(`${this.mqttBaseTopic}/${entity.name}/set`, Buffer.from(this.payloadStringify(data)));
             // This is even faster cause we skip one passage.
             this.eventBus.emitMQTTMessage({
                 topic: `${this.mqttBaseTopic}/${entity.name}/set`,
-                message: JSON.stringify(data),
+                message,
             });
             if (action.turn_off_after) {
                 this.startActionTurnOffTimeout(automation, action, triggerState);
@@ -851,15 +852,16 @@ class AutomationsExtension {
                 this.logger.warning(`[Automations] Turn_off_after timeout for automation [${automation.name}] skipped entity #${action.entity}#: ${error.message}`);
                 return;
             }
+            const message = JSON.stringify(data);
             if (action.logger === 'info')
-                this.logger.info(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}# `);
+                this.logger.info(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${message} to entity #${action.entity}# `);
             else if (action.logger === 'warning')
-                this.logger.warning(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}# `);
+                this.logger.warning(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${message} to entity #${action.entity}# `);
             else if (action.logger === 'error')
-                this.logger.error(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}# `);
+                this.logger.error(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${message} to entity #${action.entity}# `);
             else
-                this.logger.debug(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}# `);
-            this.mqtt.onMessage(`${this.mqttBaseTopic}/${entity.name}/set`, node_buffer_1.Buffer.from(JSON.stringify(data)));
+                this.logger.debug(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${message} to entity #${action.entity}# `);
+            this.mqtt.onMessage(`${this.mqttBaseTopic}/${entity.name}/set`, node_buffer_1.Buffer.from(message));
         }, action.turn_off_after * 1000);
         timeout.unref();
         this.turnOffAfterTimeouts[automation.name + action.entity] = timeout;
