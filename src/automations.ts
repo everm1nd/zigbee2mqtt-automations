@@ -987,8 +987,7 @@ class AutomationsExtension {
       }
       const message = JSON.stringify(data);
       if (action.logger === 'info') this.logger.info(`[Automations] Run automation [${automation.name}] send ${message} to entity #${action.entity}#`);
-      else if (action.logger === 'warning')
-        this.logger.warning(`[Automations] Run automation [${automation.name}] send ${message} to entity #${action.entity}#`);
+      else if (action.logger === 'warning') this.logger.warning(`[Automations] Run automation [${automation.name}] send ${message} to entity #${action.entity}#`);
       else if (action.logger === 'error') this.logger.error(`[Automations] Run automation [${automation.name}] send ${message} to entity #${action.entity}#`);
       else this.logger.debug(`[Automations] Run automation [${automation.name}] send ${message} to entity #${action.entity}#`);
       // this.mqtt.onMessage(`${this.mqttBaseTopic}/${entity.name}/set`, Buffer.from(this.payloadStringify(data)));
@@ -1067,8 +1066,7 @@ class AutomationsExtension {
         return;
       }
       const message = JSON.stringify(data);
-      if (action.logger === 'info')
-        this.logger.info(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${message} to entity #${action.entity}# `);
+      if (action.logger === 'info') this.logger.info(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${message} to entity #${action.entity}# `);
       else if (action.logger === 'warning')
         this.logger.warning(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${message} to entity #${action.entity}# `);
       else if (action.logger === 'error')
