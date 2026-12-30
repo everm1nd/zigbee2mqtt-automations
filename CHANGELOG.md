@@ -8,6 +8,18 @@ If you like this project and find it useful, please consider giving it a star on
   <img src="bmc-button.svg" alt="Buy me a coffee" width="120">
 </a>
 
+## [Unreleased]
+
+### Added
+
+- [templates]: Payload values can be read from devices with `{{ <device>.<attribute> }}` and `{{ trigger.<attribute> }}`. See the [readme](README.md).
+- [trigger]: Added `on_unchanged` to fire on every report, not only when the value changes.
+- [test]: Added tests run with `npm test`.
+
+### Fixed
+
+- [action]: Payloads are sent as valid JSON also when a text contains quotes.
+
 ## [3.0.0] - 2025-09-11
 
 ### Added

@@ -75,6 +75,30 @@ var MessagePayload;
 (function (MessagePayload) {
     MessagePayload["EXECUTE"] = "execute";
 })(MessagePayload || (MessagePayload = {}));
+const TRIGGER_REFERENCE = 'trigger';
+function isTemplate(value) {
+    return typeof value === 'string' && value.trim().startsWith('{{');
+}
+// Returns the text between the braces or undefined if the template is not closed properly
+function templateExpression(template) {
+    const match = /^\{\{([^{}]*)\}\}$/.exec(template.trim());
+    return match?.[1].trim() || undefined;
+}
+// The attribute is what follows the last dot, so device names may contain dots and spaces
+function parseReference(text) {
+    const dot = text.lastIndexOf('.');
+    if (dot <= 0 || dot === text.length - 1)
+        return undefined;
+    return { entity: text.slice(0, dot).trim(), attribute: text.slice(dot + 1).trim() };
+}
+// Returns all the templates found in a payload
+function findTemplates(payload) {
+    if (isTemplate(payload))
+        return [payload];
+    if (payload === null || typeof payload !== 'object')
+        return [];
+    return Object.values(payload).flatMap(findTemplates);
+}
 class InternalLogger {
     debug(message, ...args) {
         console.log(`\x1b[46m\x1b[97m[Automations]\x1b[0m \x1b[38;5;247m${message}\x1b[0m`, ...args);
@@ -172,6 +196,10 @@ class AutomationsExtension {
                         if (!action.payload) {
                             this.logger.error(`[Scenes] Config validation error for [${key}]: entity #${action.entity}# payload not found`);
                         }
+                        const templateError = this.checkTemplates([action.payload, action.payload_off], true);
+                        if (templateError) {
+                            this.logger.error(`[Scenes] Config validation error for [${key}]: ${templateError}`);
+                        }
                     }
                     else if (action.scene) {
                         this.logger.info(`[Scenes] - scene #${action.scene}#`);
@@ -232,6 +260,11 @@ class AutomationsExtension {
                 }
                 if (action.entity && !action.payload) {
                     this.logger.error(`[Automations] Config validation error for [${key}]: action payload not defined`);
+                    return;
+                }
+                const templateError = this.checkTemplates([action.payload, action.payload_off], triggers.some((trigger) => trigger.entity !== undefined));
+                if (templateError) {
+                    this.logger.error(`[Automations] Config validation error for [${key}]: ${templateError}`);
                     return;
                 }
                 if (action.scene && !this.scenes[action.scene]) {
@@ -439,8 +472,11 @@ class AutomationsExtension {
      * @param update
      * @param from
      * @param to
+     * @param reason
      */
-    checkTrigger(automation, configTrigger, update, from, to) {
+    checkTrigger(automation, configTrigger, update, from, to, reason) {
+        // With on_unchanged every report counts, not only a change. Cached states replayed at startup are not reports.
+        const everyReport = configTrigger.on_unchanged === true && reason !== 'publishCached';
         let trigger;
         let attribute;
         let result;
@@ -464,7 +500,7 @@ class AutomationsExtension {
                 this.logger.debug(`[Automations] Trigger check [${automation.name}] no '${attribute}' published for #${configTrigger.entity}#`);
                 return null;
             }
-            if (from[attribute] === to[attribute]) {
+            if (!everyReport && from[attribute] === to[attribute]) {
                 this.logger.debug(`[Automations] Trigger check [${automation.name}] no '${attribute}' change for #${configTrigger.entity}#`);
                 return null;
             }
@@ -474,7 +510,7 @@ class AutomationsExtension {
                     this.logger.debug(`[Automations] Trigger check [${automation.name}] '${attribute}' != ${value} for #${configTrigger.entity}#`);
                     return false;
                 }
-                if (from[attribute] === value) {
+                if (!everyReport && from[attribute] === value) {
                     this.logger.debug(`[Automations] Trigger check [${automation.name}] '${attribute}' already = ${value} for #${configTrigger.entity}#`);
                     return null;
                 }
@@ -485,7 +521,7 @@ class AutomationsExtension {
                     this.logger.debug(`[Automations] Trigger check [${automation.name}] '${attribute}' = ${trigger.not_equal} for #${configTrigger.entity}#`);
                     return false;
                 }
-                if (from[attribute] !== trigger.not_equal) {
+                if (!everyReport && from[attribute] !== trigger.not_equal) {
                     this.logger.debug(`[Automations] Trigger check [${automation.name}] '${attribute}' already != ${trigger.not_equal} for #${configTrigger.entity}#`);
                     return null;
                 }
@@ -496,7 +532,7 @@ class AutomationsExtension {
                     this.logger.debug(`[Automations] Trigger check [${automation.name}] '${attribute}' <= ${trigger.above} for #${configTrigger.entity}#`);
                     return false;
                 }
-                if (from[attribute] > trigger.above) {
+                if (!everyReport && from[attribute] > trigger.above) {
                     this.logger.debug(`[Automations] Trigger check [${automation.name}] '${attribute}' already > ${trigger.above} for #${configTrigger.entity}#`);
                     return null;
                 }
@@ -507,7 +543,7 @@ class AutomationsExtension {
                     this.logger.debug(`[Automations] Trigger check [${automation.name}] '${attribute}' >= ${trigger.below} for #${configTrigger.entity}#`);
                     return false;
                 }
-                if (from[attribute] < trigger.below) {
+                if (!everyReport && from[attribute] < trigger.below) {
                     this.logger.debug(`[Automations] Trigger check [${automation.name}] '${attribute}' already < ${trigger.below} for #${configTrigger.entity}#`);
                     return null;
                 }
@@ -522,7 +558,7 @@ class AutomationsExtension {
                 this.logger.debug(`[Automations] Trigger check [${automation.name}] no '${attribute}' published for #${configTrigger.entity}#`);
                 return null;
             }
-            if (from[attribute] === to[attribute]) {
+            if (!everyReport && from[attribute] === to[attribute]) {
                 this.logger.debug(`[Automations] Trigger check [${automation.name}] no '${attribute}' change for #${configTrigger.entity}#`);
                 return null;
             }
@@ -641,12 +677,58 @@ class AutomationsExtension {
         this.logger.debug(`[Automations] Condition check [${automation.name}] event condition is true for entity #${condition.entity}# attribute '${attribute}' is '${value}'`);
         return true;
     }
-    runActions(automation, actions) {
+    // Returns a description of the first invalid template, undefined if they are all valid
+    checkTemplates(payloads, hasEventTrigger) {
+        for (const template of payloads.flatMap(findTemplates)) {
+            const expression = templateExpression(template);
+            const reference = expression === undefined ? undefined : parseReference(expression);
+            if (!reference)
+                return `invalid template '${template}', expected {{ <device>.<attribute> }} or {{ trigger.<attribute> }}`;
+            if (reference.entity === TRIGGER_REFERENCE) {
+                if (!hasEventTrigger)
+                    return `template '${template}' needs an entity trigger`;
+            }
+            else if (!this.zigbee.resolveEntity(reference.entity)) {
+                return `entity #${reference.entity}# in template '${template}' not found`;
+            }
+        }
+        return undefined;
+    }
+    resolveReference(reference, triggerState) {
+        let state = triggerState;
+        if (reference.entity !== TRIGGER_REFERENCE) {
+            const entity = this.zigbee.resolveEntity(reference.entity);
+            state = entity ? this.state.get(entity) : undefined;
+        }
+        return state && Object.prototype.hasOwnProperty.call(state, reference.attribute) ? state[reference.attribute] : undefined;
+    }
+    resolveTemplate(template, triggerState) {
+        const expression = templateExpression(template);
+        const reference = expression === undefined ? undefined : parseReference(expression);
+        const value = reference && this.resolveReference(reference, triggerState);
+        if (value === undefined || value === null)
+            throw new Error(`no value for '${template}'`);
+        return value;
+    }
+    // Returns a copy of the payload with the templates replaced by their values, throws if a value is missing
+    resolvePayload(payload, triggerState) {
+        if (isTemplate(payload))
+            return this.resolveTemplate(payload, triggerState);
+        if (Array.isArray(payload))
+            return payload.map((item) => this.resolvePayload(item, triggerState));
+        if (payload === null || typeof payload !== 'object')
+            return payload;
+        return Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, this.resolvePayload(value, triggerState)]));
+    }
+    // Returns false if an action was skipped because a template had no value
+    runActions(automation, actions, triggerState) {
+        let complete = true;
         for (const action of actions) {
             // Check if action is scene and run it
             if (action.scene && typeof action.scene === 'string') {
                 this.log.warning(`Executing scene: ${action.scene}`);
-                this.runActions({ name: action.scene }, this.scenes[action.scene]);
+                if (!this.runActions({ name: action.scene }, this.scenes[action.scene], triggerState))
+                    complete = false;
                 continue;
             }
             // Check if action is entity and run it
@@ -669,15 +751,22 @@ class AutomationsExtension {
                 }
                 else {
                     this.logger.error(`[Automations] Run automation [${automation.name}] for entity #${action.entity}# error: payload can be turn_on turn_off toggle or an object`);
-                    return;
+                    return false;
                 }
             }
             else if (typeof action.payload === 'object') {
-                data = action.payload;
+                try {
+                    data = this.resolvePayload(action.payload, triggerState);
+                }
+                catch (error) {
+                    this.logger.warning(`[Automations] Run automation [${automation.name}] skipped entity #${action.entity}#: ${error.message}`);
+                    complete = false;
+                    continue;
+                }
             }
             else {
                 this.logger.error(`[Automations] Run automation [${automation.name}] for entity #${action.entity}# error: payload can be turn_on turn_off toggle or an object`);
-                return;
+                return false;
             }
             if (action.logger === 'info')
                 this.logger.info(`[Automations] Run automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}#`);
@@ -691,15 +780,17 @@ class AutomationsExtension {
             // This is even faster cause we skip one passage.
             this.eventBus.emitMQTTMessage({
                 topic: `${this.mqttBaseTopic}/${entity.name}/set`,
-                message: this.payloadStringify(data),
+                message: JSON.stringify(data),
             });
             if (action.turn_off_after) {
-                this.startActionTurnOffTimeout(automation, action);
+                this.startActionTurnOffTimeout(automation, action, triggerState);
             }
         } // End for (const action of actions)
-        if (automation.execute_once === true) {
+        // An automation that could not send everything stays registered to try again
+        if (automation.execute_once === true && complete) {
             this.removeAutomation(automation.name);
         }
+        return complete;
     }
     // Remove automation that has execute_once: true
     removeAutomation(name) {
@@ -740,7 +831,7 @@ class AutomationsExtension {
         }
     }
     // Start the turn_off_after timeout
-    startActionTurnOffTimeout(automation, action) {
+    startActionTurnOffTimeout(automation, action, triggerState) {
         this.stopActionTurnOffTimeout(automation, action);
         this.logger.debug(`[Automations] Start ${action.turn_off_after} seconds turn_off_after timeout for automation [${automation.name}]`);
         const timeout = setTimeout(() => {
@@ -752,7 +843,14 @@ class AutomationsExtension {
                 this.stopActionTurnOffTimeout(automation, action);
                 return;
             }
-            const data = action.payload_off ?? { state: ConfigState.OFF };
+            let data;
+            try {
+                data = this.resolvePayload(action.payload_off ?? { state: ConfigState.OFF }, triggerState);
+            }
+            catch (error) {
+                this.logger.warning(`[Automations] Turn_off_after timeout for automation [${automation.name}] skipped entity #${action.entity}#: ${error.message}`);
+                return;
+            }
             if (action.logger === 'info')
                 this.logger.info(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}# `);
             else if (action.logger === 'warning')
@@ -761,19 +859,19 @@ class AutomationsExtension {
                 this.logger.error(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}# `);
             else
                 this.logger.debug(`[Automations] Turn_off_after timeout for automation [${automation.name}] send ${this.payloadStringify(data)} to entity #${action.entity}# `);
-            this.mqtt.onMessage(`${this.mqttBaseTopic}/${entity.name}/set`, node_buffer_1.Buffer.from(this.payloadStringify(data)));
+            this.mqtt.onMessage(`${this.mqttBaseTopic}/${entity.name}/set`, node_buffer_1.Buffer.from(JSON.stringify(data)));
         }, action.turn_off_after * 1000);
         timeout.unref();
         this.turnOffAfterTimeouts[automation.name + action.entity] = timeout;
     }
-    runActionsWithConditions(automation, conditions, actions) {
+    runActionsWithConditions(automation, conditions, actions, triggerState) {
         for (const condition of conditions) {
             // this.log.warning(`runActionsWithConditions: conditon: ${this.stringify(condition)}`);
             if (!this.checkCondition(automation, condition)) {
                 return;
             }
         }
-        this.runActions(automation, actions);
+        this.runActions(automation, actions, triggerState);
     }
     // Stop the trigger_for timeout
     stopTriggerForTimeout(automation) {
@@ -786,7 +884,7 @@ class AutomationsExtension {
         }
     }
     // Start the trigger_for timeout
-    startTriggerForTimeout(automation) {
+    startTriggerForTimeout(automation, triggerState) {
         if (automation.trigger.for === undefined || automation.trigger.for === 0) {
             this.logger.error(`[Automations] Start ${automation.trigger.for} seconds trigger-for timeout error for automation [${automation.name}]`);
             return;
@@ -795,13 +893,13 @@ class AutomationsExtension {
         const timeout = setTimeout(() => {
             delete this.triggerForTimeouts[automation.name];
             this.logger.debug(`[Automations] Trigger-for timeout for automation [${automation.name}]`);
-            this.runActionsWithConditions(automation, automation.condition, automation.action);
+            this.runActionsWithConditions(automation, automation.condition, automation.action, triggerState);
         }, automation.trigger.for * 1000);
         timeout.unref();
         this.triggerForTimeouts[automation.name] = timeout;
     }
-    runAutomationIfMatches(automation, update, from, to) {
-        const triggerResult = this.checkTrigger(automation, automation.trigger, update, from, to);
+    runAutomationIfMatches(automation, update, from, to, reason) {
+        const triggerResult = this.checkTrigger(automation, automation.trigger, update, from, to, reason);
         if (triggerResult === false) {
             this.stopTriggerForTimeout(automation);
             return;
@@ -818,18 +916,18 @@ class AutomationsExtension {
             this.logger.debug(`[Automations] Start automation [${automation.name}]`);
         }
         if (automation.trigger.for) {
-            this.startTriggerForTimeout(automation);
+            this.startTriggerForTimeout(automation, to);
             return;
         }
-        this.runActionsWithConditions(automation, automation.condition, automation.action);
+        this.runActionsWithConditions(automation, automation.condition, automation.action, to);
     }
-    findAndRun(entityId, update, from, to) {
+    findAndRun(entityId, update, from, to, reason) {
         const automations = this.eventAutomations[entityId];
         if (!automations) {
             return;
         }
         for (const automation of automations) {
-            this.runAutomationIfMatches(automation, update, from, to);
+            this.runAutomationIfMatches(automation, update, from, to, reason);
         }
     }
     // Process MQTT messages private message for automations.
@@ -871,7 +969,7 @@ class AutomationsExtension {
     async start() {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         this.eventBus.onStateChange(this, (data) => {
-            this.findAndRun(data.entity.name, data.update, data.from, data.to);
+            this.findAndRun(data.entity.name, data.update, data.from, data.to, data.reason);
         });
         this.mqtt.subscribe(`${this.automationsTopic}/+`);
         this.mqtt.subscribe(`${this.scenesTopic}/+`);

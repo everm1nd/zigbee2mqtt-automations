@@ -59,6 +59,18 @@ module.exports = [
     ...tseslint.configs.disableTypeChecked,
   },
   {
+    name: 'Test Files',
+    files: ['test/**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+      'jsdoc/require-jsdoc': 'off',
+      'n/no-missing-require': 'off',
+      'n/no-unpublished-require': 'off',
+      'n/no-unsupported-features/node-builtins': 'off',
+    },
+  },
+  {
     name: 'TypeScript Source Files',
     files: ['src/**/*.ts'],
     ignores: ['src/**/*.test.ts', 'src/**/*.spec.ts'], // Ignore test files

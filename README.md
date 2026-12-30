@@ -98,6 +98,7 @@ Publish topic: **"zigbee2mqtt-scenes/Name"** and raw message: **"execute"** wher
     above?:               ## Numeric value of the attribute to evaluate with >
     below?:               ## Numeric value of the attribute to evaluate with <
     action:               ## Value of the action to evaluate e.g. single, double, hold ...
+    on_unchanged?:        ## Values: true or false Default: false (true: fire on every report, not only when the value changes)
   condition?:
     ---------------------- event condition ------------------------------
     entity:               ## Name of the entity (device or group friendly name) to evaluate
@@ -246,6 +247,50 @@ action:
     payload:
       state_l1: ON
 ```
+
+# Values from devices (templates)
+
+### A payload value can be taken from a device instead of being written in the file
+
+- `'{{ <device>.<attribute> }}'` reads the attribute of any device or group.
+- `'{{ trigger.<attribute> }}'` reads the device that fired the automation (`trigger` is reserved as a name).
+
+The template must be the whole value and must be quoted. The value keeps its type, so a number stays a number. The attribute is what follows the last dot, so device names may contain spaces and dots.
+
+```yaml
+Copy the room temperature to the radiator valve:
+  trigger:
+    entity: Room sensor
+    attribute: temperature
+  action:
+    entity: Radiator valve
+    payload:
+      external_temperature_input: '{{ trigger.temperature }}'
+```
+
+- Values are read when the actions run. A change of another device referenced in a template does not fire the automation.
+- Another device is read from the state cached by zigbee2mqtt, which may be old.
+- With `for:` the `trigger` values are those of the report that started the timer.
+- If a value is missing, the action is skipped and a warning is logged. This also happens to `trigger` templates when the automation is executed with mqtt.
+- Templates also work in scenes and in `payload_off`.
+
+# Repeating on every report
+
+By default an `attribute` or `state` trigger fires only when the value changes. With `on_unchanged: true` it fires on every report of that attribute. `equal`, `not_equal`, `above` and `below` still apply, and fire on every report that matches. This is useful for devices that expect a value to be sent again from time to time.
+
+```yaml
+Keep the radiator valve updated:
+  trigger:
+    entity: Room sensor
+    attribute: temperature
+    on_unchanged: true
+  action:
+    entity: Radiator valve
+    payload:
+      external_temperature_input: '{{ trigger.temperature }}'
+```
+
+States restored from the cache when zigbee2mqtt starts do not fire the automation. Avoid an automation that writes the attribute it is triggered by: with `on_unchanged` it can loop.
 
 # Complete automation examples
 
