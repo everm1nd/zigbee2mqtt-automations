@@ -91,6 +91,78 @@ function parseReference(text) {
         return undefined;
     return { entity: text.slice(0, dot).trim(), attribute: text.slice(dot + 1).trim() };
 }
+const OPERATORS = {
+    '+': (a, b) => a + b,
+    '-': (a, b) => a - b,
+    '*': (a, b) => a * b,
+    '/': (a, b) => a / b,
+};
+const FUNCTIONS = {
+    avg: { minArgs: 1, maxArgs: Infinity, apply: (args) => args.reduce((sum, value) => sum + value, 0) / args.length },
+    min: { minArgs: 1, maxArgs: Infinity, apply: (args) => Math.min(...args) },
+    max: { minArgs: 1, maxArgs: Infinity, apply: (args) => Math.max(...args) },
+    round: {
+        minArgs: 1,
+        maxArgs: 2,
+        apply: ([value, decimals = 0]) => Math.round(value * 10 ** decimals) / 10 ** decimals,
+    },
+};
+// Compiles + - * /, parentheses, numbers, references and FUNCTIONS. Throws if the syntax is wrong.
+// Device names contain hyphens and slashes, so operators are only recognized when separated by spaces.
+function compileMaths(expression) {
+    const tokens = expression.match(/[(),]|[^\s(),]+/g) ?? [];
+    const references = [];
+    let position = 0;
+    const expect = (token) => {
+        if (tokens[position++] !== token)
+            throw new Error(`expected '${token}'`);
+    };
+    const binary = (operators, operand) => {
+        let left = operand();
+        while (operators.includes(tokens[position])) {
+            const apply = OPERATORS[tokens[position++]];
+            const first = left;
+            const second = operand();
+            left = (read) => apply(first(read), second(read));
+        }
+        return left;
+    };
+    const sum = () => binary(['+', '-'], () => binary(['*', '/'], factor));
+    const factor = () => {
+        const token = tokens[position++];
+        if (token === '(') {
+            const inner = sum();
+            expect(')');
+            return inner;
+        }
+        if (/^-?\d+(\.\d+)?$/.test(token))
+            return () => Number(token);
+        if (tokens[position] === '(') {
+            if (!Object.prototype.hasOwnProperty.call(FUNCTIONS, token))
+                throw new Error(`unknown function '${token}'`);
+            const { minArgs, maxArgs, apply } = FUNCTIONS[token];
+            position++;
+            const args = [sum()];
+            while (tokens[position] === ',') {
+                position++;
+                args.push(sum());
+            }
+            expect(')');
+            if (args.length < minArgs || args.length > maxArgs)
+                throw new Error(`wrong number of arguments for '${token}'`);
+            return (read) => apply(args.map((argument) => argument(read)));
+        }
+        const reference = token === undefined ? undefined : parseReference(token);
+        if (!reference)
+            throw new Error(token === undefined ? 'unexpected end' : `unexpected '${token}'`);
+        references.push(reference);
+        return (read) => read(reference);
+    };
+    const evaluate = sum();
+    if (position < tokens.length)
+        throw new Error(`unexpected '${tokens[position]}'`);
+    return { references, evaluate };
+}
 // Returns all the templates found in a payload
 function findTemplates(payload) {
     if (isTemplate(payload))
@@ -680,19 +752,50 @@ class AutomationsExtension {
     // Returns a description of the first invalid template, undefined if they are all valid
     checkTemplates(payloads, hasEventTrigger) {
         for (const template of payloads.flatMap(findTemplates)) {
-            const expression = templateExpression(template);
-            const reference = expression === undefined ? undefined : parseReference(expression);
-            if (!reference)
-                return `invalid template '${template}', expected {{ <device>.<attribute> }} or {{ trigger.<attribute> }}`;
-            if (reference.entity === TRIGGER_REFERENCE) {
-                if (!hasEventTrigger)
-                    return `template '${template}' needs an entity trigger`;
+            let references;
+            try {
+                references = this.compileTemplate(template).references;
             }
-            else if (!this.zigbee.resolveEntity(reference.entity)) {
-                return `entity #${reference.entity}# in template '${template}' not found`;
+            catch (error) {
+                return `invalid template '${template}': ${error.message}`;
+            }
+            for (const reference of references) {
+                if (reference.entity === TRIGGER_REFERENCE) {
+                    if (!hasEventTrigger)
+                        return `template '${template}' needs an entity trigger`;
+                }
+                else if (!this.zigbee.resolveEntity(reference.entity)) {
+                    return `entity #${reference.entity}# in template '${template}' not found`;
+                }
             }
         }
         return undefined;
+    }
+    // A template is either a single reference, of any type, or maths on numbers
+    compileTemplate(template) {
+        const expression = templateExpression(template);
+        if (expression === undefined)
+            throw new Error('expected {{ <expression> }}');
+        // Tried first so that a device name with spaces or parentheses works on its own
+        const single = parseReference(expression);
+        if (single && !/\s/.test(single.attribute) && (single.entity === TRIGGER_REFERENCE || this.zigbee.resolveEntity(single.entity))) {
+            return { references: [single], evaluate: (triggerState) => this.resolveReference(single, triggerState) };
+        }
+        const { references, evaluate } = compileMaths(expression);
+        return {
+            references,
+            evaluate: (triggerState) => {
+                const result = evaluate((reference) => {
+                    const value = this.resolveReference(reference, triggerState);
+                    if (typeof value !== 'number')
+                        throw new Error(`no number for ${reference.entity}.${reference.attribute}`);
+                    return value;
+                });
+                if (!Number.isFinite(result))
+                    throw new Error('the result is not a number');
+                return result;
+            },
+        };
     }
     resolveReference(reference, triggerState) {
         let state = triggerState;
@@ -703,9 +806,7 @@ class AutomationsExtension {
         return state && Object.prototype.hasOwnProperty.call(state, reference.attribute) ? state[reference.attribute] : undefined;
     }
     resolveTemplate(template, triggerState) {
-        const expression = templateExpression(template);
-        const reference = expression === undefined ? undefined : parseReference(expression);
-        const value = reference && this.resolveReference(reference, triggerState);
+        const value = this.compileTemplate(template).evaluate(triggerState);
         if (value === undefined || value === null)
             throw new Error(`no value for '${template}'`);
         return value;

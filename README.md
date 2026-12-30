@@ -274,6 +274,25 @@ Copy the room temperature to the radiator valve:
 - If a value is missing, the action is skipped and a warning is logged. This also happens to `trigger` templates when the automation is executed with mqtt.
 - Templates also work in scenes and in `payload_off`.
 
+### Maths
+
+A template can also calculate with numbers, using `+ - * /`, parentheses and the functions `avg`, `min`, `max` and `round(value, decimals)`.
+
+```yaml
+payload:
+  external_temperature_input: '{{ trigger.temperature + 0.5 }}'
+```
+
+```yaml
+payload:
+  external_temperature_input: '{{ round(avg(Kitchen.temperature, Living-room.temperature), 1) }}'
+```
+
+- Put spaces around operators, because device names may contain hyphens and slashes.
+- A device whose name has spaces or parentheses can only be used on its own, not in maths.
+- If a value is missing or not a number, or the result is not finite, the action is skipped and a warning is logged.
+- To recalculate when any of the devices reports, list all of them as triggers.
+
 # Repeating on every report
 
 By default an `attribute` or `state` trigger fires only when the value changes. With `on_unchanged: true` it fires on every report of that attribute. `equal`, `not_equal`, `above` and `below` still apply, and fire on every report that matches. This is useful for devices that expect a value to be sent again from time to time.

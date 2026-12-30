@@ -13,6 +13,7 @@ If you like this project and find it useful, please consider giving it a star on
 ### Added
 
 - [templates]: Payload values can be read from devices with `{{ <device>.<attribute> }}` and `{{ trigger.<attribute> }}`. See the [readme](README.md).
+- [templates]: Added maths with `+ - * /`, parentheses, `avg`, `min`, `max` and `round`.
 - [trigger]: Added `on_unchanged` to fire on every report, not only when the value changes.
 - [test]: Added tests run with `npm test`.
 
